@@ -30,6 +30,9 @@ Group = Literal["F", "D", "G"]
 # Engine context: built once per data version and reused by every tool call.
 
 
+MY_TEAM_WORDS = {"", "me", "my", "mine", "my team", "myself", "self", "you", "user", "default"}
+
+
 class Engine:
     def __init__(self, con: duckdb.DuckDBPyConnection, today: date | None = None):
         self.con = con
@@ -44,6 +47,8 @@ class Engine:
 
     # -- name resolution ---------------------------------------------------------------------
     def team(self, ref: str | None) -> str:
+        if ref is not None and str(ref).strip().lower() in MY_TEAM_WORDS:
+            ref = None
         ref = ref or env().dynasty_my_team_id
         if not ref:
             raise ToolError("No team given and DYNASTY_MY_TEAM_ID is not set in .env")
@@ -408,6 +413,24 @@ def matchup_preview(inp: MatchupIn) -> MatchupOut:
 
 
 # ---------------------------------------------------------------------------------------------
+# rosters for the web app's pickers (not an agent tool)
+
+
+def rosters() -> dict:
+    """Every team's players, for the Trade page. Plain data, no new numbers."""
+    e = engine()
+    me = env().dynasty_my_team_id
+    out = []
+    for t in e.state.teams.values():
+        players = [_pref(e, k).model_dump(mode="json") for k in t.players]
+        ir = [_pref(e, k).model_dump(mode="json") for k in t.ir]
+        players.sort(key=lambda p: (p["group"], -p["points_per_game"]))
+        out.append({"team_id": t.team_id, "name": t.name, "players": players, "ir": ir})
+    out.sort(key=lambda t: t["name"].lower())
+    return {**_stamp(e), "my_team_id": e.team(me) if me else None, "teams": out}
+
+
+# ---------------------------------------------------------------------------------------------
 # compare_teams
 
 
@@ -636,7 +659,13 @@ def trade_targets(inp: TradeTargetsIn) -> TradeTargetsOut:
         need=inp.need,
         proposals=out,
         trading_closed=T.trade_deadline_passed(e.state),
-        note=T.SEASON_ONLY_NOTE,
+        note=T.SEASON_ONLY_NOTE
+        + (
+            ""
+            if out
+            else " No trade passes the fairness rules right now. That is the answer:"
+            " tell the user so and do not retry with other teams."
+        ),
     )
 
 

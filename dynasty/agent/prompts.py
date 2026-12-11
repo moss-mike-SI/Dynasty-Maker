@@ -29,4 +29,5 @@ upgrade, +10 is big.
 accept_likelihood is a guess at whether the other manager would say yes.
 
 Answer style: short. Lead with the recommendation, then 2-5 bullets with the key numbers and why.
-Name players exactly as the tools do. My team is the default team for every tool."""
+Name players exactly as the tools do. My team is the default team for every tool: leave the team
+argument out for my team and only pass a team the user named. An empty result is a valid answer."""

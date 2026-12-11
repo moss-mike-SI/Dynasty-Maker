@@ -137,3 +137,83 @@ export type FreeAgents = {
 export type Drops = {
   candidates: { player: PlayerRef; loss_per_matchup: number; start_share: number }[]
 }
+
+export type Compare = {
+  as_of: string | null
+  a: TeamReport
+  b: TeamReport
+  a_win_probability: number
+}
+
+export type TradeSide = {
+  team: string
+  gives: string[]
+  gets: string[]
+  now_before: number
+  now_after: number
+  change: number
+  playoff_odds_before: number
+  playoff_odds_after: number
+  drops_required: string[]
+  notes: string[]
+}
+
+export type TradeEval = {
+  as_of: string | null
+  a: TradeSide
+  b: TradeSide
+  accept_likelihood: string
+  trading_closed: boolean
+  note: string
+}
+
+export type DataStatus = {
+  as_of: string | null
+  weights_version: string
+  league_snapshot: string | null
+  projections_source: string
+  projections_file_date: string | null
+  injury_report_date: string | null
+  last_ingests: string[]
+  days_to_trade_deadline: number
+  warnings: string[]
+}
+
+export type Rosters = {
+  as_of: string | null
+  my_team_id: string | null
+  teams: { team_id: string; name: string; players: PlayerRef[]; ir: PlayerRef[] }[]
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  const body = (await response.json().catch(() => ({}))) as { detail?: unknown }
+  if (!response.ok) {
+    const d = body.detail
+    const message =
+      typeof d === 'string'
+        ? d
+        : d && typeof d === 'object' && 'errors' in d
+          ? `Nothing loaded: ${(d as { errors: string[] }).errors.slice(0, 5).join('; ')}`
+          : `API returned ${response.status}`
+    throw new Error(message)
+  }
+  return body
+}
+
+export async function getRosters(): Promise<Rosters> {
+  return (await readJson(await fetch('/api/rosters'))) as Rosters
+}
+
+export type LoadResult = { source: string; rows: number; skipped: unknown }
+
+export async function uploadFile(kind: 'projections' | 'injuries', file: File): Promise<LoadResult> {
+  const form = new FormData()
+  form.append('file', file)
+  return (await readJson(
+    await fetch(`/api/upload/${kind}`, { method: 'POST', body: form }),
+  )) as LoadResult
+}
+
+export async function refreshInjuries(): Promise<LoadResult> {
+  return (await readJson(await fetch('/api/refresh/injuries', { method: 'POST' }))) as LoadResult
+}

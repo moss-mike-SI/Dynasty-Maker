@@ -48,10 +48,12 @@ def connect(path: Path | str | None = None) -> duckdb.DuckDBPyConnection:
     try:
         con = duckdb.connect(target)
     except duckdb.IOException as e:
-        if "lock" in str(e).lower():
+        msg = str(e).lower()
+        if "lock" in msg or "used by another process" in msg:
             raise RuntimeError(
-                f"The database {target} is in use by another program, usually `dynasty serve`. "
-                "Stop it (Ctrl+C), run this command, then start it again."
+                f"The database {target} is in use by another program, usually an older "
+                "Dynasty-Maker window that is still running. Close every Dynasty-Maker window "
+                "(or press Ctrl+C in it), then start again."
             ) from e
         raise
     migrate(con)

@@ -58,3 +58,12 @@ def test_api_tool_route(gm):
     r = c.post("/api/tools/league_table", json={})
     assert r.status_code == 200 and len(r.json()["teams"]) == 12
     assert c.post("/api/tools/team_report", json={"team": "nope"}).status_code == 422
+
+
+def test_rosters_route_and_my_team_words(gm):
+    body = TestClient(create_app()).get("/api/rosters").json()
+    assert body["my_team_id"] == "1" and len(body["teams"]) == 12
+    assert all(t["players"] for t in body["teams"])
+    assert gm.call("team_report", {"team": "my team"}).team_id == "1"
+    empty = gm.call("trade_targets", {"need": "G", "limit": 1})
+    assert empty.proposals or "do not retry" in empty.note

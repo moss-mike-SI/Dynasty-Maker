@@ -206,3 +206,83 @@ h3 {
 .chat form input {
   flex: 1;
 }
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  margin: 12px 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+select,
+button.primary {
+  font: inherit;
+  padding: 6px 10px;
+  border: 1px solid #c8d1dc;
+  border-radius: 6px;
+  background: #fff;
+}
+
+button.primary {
+  background: #1f5fa8;
+  border-color: #1f5fa8;
+  color: #fff;
+  cursor: pointer;
+}
+
+button.primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pickers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.picker {
+  border: 1px solid #dde3ea;
+  border-radius: 8px;
+  padding: 8px 12px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.picker label {
+  display: block;
+  padding: 3px 0;
+}
+
+.picker input {
+  margin-right: 6px;
+}
+
+.better {
+  font-weight: 600;
+  color: #1a7f37;
+}
+
+.loss {
+  color: #c62828;
+  font-weight: 600;
+}
+
+.warnings li {
+  color: #9a6700;
+}
+
+.file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}

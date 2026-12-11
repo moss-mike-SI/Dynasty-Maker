@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import { getHealth } from './api.ts'
 import { pages, type PageId } from './pages.ts'
 import { ChatPage } from './views/ChatPage.tsx'
+import { ComparePage } from './views/ComparePage.tsx'
+import { DataPage } from './views/DataPage.tsx'
 import { LeaguePage } from './views/LeaguePage.tsx'
 import { TeamPage } from './views/TeamPage.tsx'
+import { TradePage } from './views/TradePage.tsx'
 
 type ApiState = { kind: 'checking' } | { kind: 'up'; version: string } | { kind: 'down' }
 
@@ -58,10 +61,10 @@ function App() {
         <p>{page.summary}</p>
         {page.id === 'league' && <LeaguePage />}
         {page.id === 'team' && <TeamPage />}
+        {page.id === 'compare' && <ComparePage />}
+        {page.id === 'trade' && <TradePage />}
         {page.id === 'chat' && <ChatPage />}
-        {!['league', 'team', 'chat'].includes(page.id) && (
-          <p className="todo">Not built yet. This page arrives with work package 10.</p>
-        )}
+        {page.id === 'data' && <DataPage />}
       </main>
     </>
   )

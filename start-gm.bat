@@ -28,7 +28,7 @@ if defined DEMO (
   echo No league folder at %LEAGUE_DIR% yet, so this run uses the made-up DEMO league.
   echo To use your real league: copy config\league_template to %LEAGUE_DIR%, fill it in, run this again.
   set "DYNASTY_DATA_DIR=%USERPROFILE%\dynasty-data-demo"
-  if not defined DYNASTY_MY_TEAM_ID set "DYNASTY_MY_TEAM_ID=1"
+  if not defined DYNASTY_MY_TEAM_ID set "DYNASTY_MY_TEAM_ID=7"
 )
 
 if defined DEMO (

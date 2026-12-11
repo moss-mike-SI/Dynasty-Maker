@@ -52,6 +52,13 @@ def create_app() -> FastAPI:
     for name, (fn, model, _) in T.TOOLS.items():
         make_route(name, fn, model)
 
+    @app.get("/api/rosters")
+    def rosters() -> dict:
+        try:
+            return T.rosters()
+        except T.ToolError as e:
+            raise HTTPException(422, str(e)) from e
+
     @app.post("/api/chat")
     def chat(body: ChatIn) -> StreamingResponse:
         from dynasty.agent.loop import run
@@ -99,7 +106,10 @@ def create_app() -> FastAPI:
                 400,
                 "Only 'injuries' can be refreshed so far (ESPN and NHL feeds are not built yet)",
             )
-        r = refresh_injuries(connect())
+        try:
+            r = refresh_injuries(connect())
+        except Exception as e:  # noqa: BLE001 - network problems are shown to the user
+            raise HTTPException(502, f"Could not load the ESPN injury feed: {e}") from e
         return {"source": r.source, "rows": r.rows, "skipped": r.skipped}
 
     if WEB_DIST.exists():
