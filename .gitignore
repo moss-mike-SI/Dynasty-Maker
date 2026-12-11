@@ -11,6 +11,8 @@ nhl_injuries_*.csv
 
 # Runtime data (belongs in DYNASTY_DATA_DIR, outside the repo)
 /data/
+# Your real league (owner names, rosters): never committed
+/league/
 *.duckdb
 *.duckdb.wal
 

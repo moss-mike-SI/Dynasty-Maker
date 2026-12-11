@@ -87,3 +87,122 @@ nav button[aria-current='page'] {
   color: var(--muted);
   font-style: italic;
 }
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.error {
+  color: var(--bad);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+th {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.tier-contender {
+  color: var(--ok);
+}
+
+.tier-rebuild {
+  color: var(--bad);
+}
+
+section {
+  margin: 1.5rem 0;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.moves {
+  padding-left: 1.2rem;
+}
+
+.moves li {
+  margin: 0.35rem 0;
+}
+
+.gain {
+  margin-left: 0.5rem;
+  font-weight: 700;
+  color: var(--ok);
+}
+
+.chat .quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.chat button,
+.chat input {
+  font: inherit;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.chat .log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 200px;
+}
+
+.chat .msg {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+}
+
+.chat .msg p {
+  margin: 0.2rem 0;
+}
+
+.chat .user {
+  align-self: flex-end;
+  border: 1px solid var(--accent);
+}
+
+.chat .tool {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.chat .answer {
+  border: 1px solid var(--border);
+}
+
+.chat form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.chat form input {
+  flex: 1;
+}

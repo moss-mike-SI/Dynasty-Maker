@@ -4,7 +4,21 @@ A local-first fantasy hockey GM assistant for one ESPN league. It measures how s
 
 **Scope: the 2026-27 season only.** Everything here is about winning this year. Keeper planning for next season is deliberately left out for now, see [Later](#later).
 
-**Status: skeleton only.** The folders, configuration and placeholder modules exist, the API answers a health check, and the web app shows six empty pages. No GM logic is built yet. This README is the build spec. Coding agents working in this repo should read all of it before writing anything, then follow [Build order](#build-order) from work package 1.
+**Status: the GM agent works end to end on a league you load from CSV.** It ranks every roster against the field, suggests trades, free-agent pickups and drops, evaluates any trade you type in, and answers questions through a local Ollama model. Some inputs are still stand-ins: projections come only from the CSG preseason file, and NHL game days are simulated until the schedule feed is built. See [Build status](#build-status) for exactly what is done. This README is still the build spec; coding agents should read all of it before writing anything.
+
+## Quick start: use the GM agent now
+
+1. **Install and point the data folder outside OneDrive.** Copy `.env.example` to `.env` and set `DYNASTY_DATA_DIR` (for example `C:\dynasty-data`) and `DYNASTY_MY_TEAM_ID` (your `team_id` from step 3). Then `uv sync`.
+2. **Load projections and injuries.**
+   `uv run dynasty ingest projections fantasy_hockey_projections_2026-27.csv`
+   `uv run dynasty refresh injuries` (or `uv run dynasty ingest injuries nhl_injuries_<date>.csv`)
+3. **Type in your league.** Copy `config/league_template/` to a folder outside the repo (it holds owner names and rosters, so it must never be committed), fill in `teams.csv` (`team_id, name, wins, losses, ties`) and `rosters.csv` (`team_id, player, pos, nhl_team, slot`; use `IR` in `slot` for the IR spot). `matchups.csv` is optional: with it, playoff odds use the real schedule. Then `uv run dynasty ingest league <that folder>`. Any name it can't match, or any bad row, is listed and nothing is loaded.
+4. **Get answers without the LLM** (fast, exact numbers):
+   `uv run dynasty trades` (add `--need D` to fix one position) · `uv run dynasty pickups` · `uv run dynasty drops` · `uv run dynasty trade --give "Player A" --get "Player B" --with "Their team"`
+5. **Ask the agent.** Pull a model that supports tool calling (for example `ollama pull qwen3:8b`), then `uv run dynasty ask "What are my best trades?"`, or use the web app below. With `agent.model: null` in `settings.yaml`, the first installed model that supports tools is used.
+6. **Web app:** `cd web && npm install && npm run build`, then `uv run dynasty serve` and open `http://127.0.0.1:8000`. The League, My team (trades, pickups, drops) and GM chat pages work; the others are still placeholders.
+
+Re-run step 3 whenever rosters change; step 2 nightly for injuries. Stop `dynasty serve` before running an `ingest` or `refresh` command: DuckDB allows one program at a time on the database file.
 
 ## What it must answer
 
@@ -81,6 +95,7 @@ config/
   settings.yaml        model name, agent limits, thresholds
   teams.csv            each NHL team's full name, ESPN code and NHL code
   player_aliases.csv   manual fixes for player matching
+  league_template/     empty teams.csv, rosters.csv, matchups.csv to copy and fill in
 dynasty/
   cli.py               the `dynasty` command: `version`, `serve`
   api/app.py           FastAPI app: `/api/health` now, the rest in work package 9
@@ -96,7 +111,8 @@ dynasty/
   valuation.py         replacement level, player value (5)
   roster.py            roster strength (5)
   league.py            versus the field, season simulation, tiers (5)
-  trades.py            trade evaluation, targets, free agents (6)
+  trades.py            trade evaluation, targets, free agents, drop candidates (6)
+  league_state.py      loads players, projections, injuries and rosters from DuckDB for the engine
   tools.py             the functions the agent and the API call (7)
   agent/               loop.py, prompts.py, schemas.py (7)
 web/                   React app (Vite, TypeScript)
@@ -411,6 +427,7 @@ All in `dynasty/tools.py`, each with pydantic input and output models. `team` de
 | `evaluate_trade(team_a, a_gives, team_b, b_gives)` | Before and after for both teams, and any drops required |
 | `trade_targets(team, need)` | Players on other rosters who fix a stated weakness, and what each owner needs |
 | `free_agents(team, matchup, position, limit)` | Unrostered players ranked by added points, and acquisitions remaining |
+| `drop_candidates(team)` | Roster players whose loss costs the fewest points per matchup |
 
 ### Behaviour rules (enforced in the system prompt and checked by tests)
 
@@ -483,6 +500,26 @@ Work package 0 is done: lint, tests and the web build pass on this machine. Its 
 | 8 | Refit, promote, `weights.yml`, scheduled refresh | 4 | A worse candidate is refused; a better one is promoted; rollback works |
 | 9 | API: tool routes, chat stream, refresh and upload routes, serving the built web app | 7 | Every tool is reachable over HTTP with the same models as `tools.py`; chat streams tool calls and text in order; an upload reaches the same ingest path as the CLI; the server listens on `127.0.0.1` only |
 | 10 | React UI | 9 | Every page renders against the fixture league; `npm run lint` and `npm run build` pass; no page computes a number itself |
+
+## Build status
+
+As of 2026-12-09. "Partial" lists what is missing.
+
+| # | Work package | Status |
+|---|---|---|
+| 0 | Scaffold | Done |
+| 1 | Config, scoring, schema, identity, CSV ingest, fixture league | Done. Synthetic 12-team league in `tests/fixtures/` (regenerate with `make_fixtures.py`) |
+| 2 | NHL stats and schedule; projections file and injury report | Partial: projections file and injury report (CSV and feed) are done. **NHL per-game stats and schedule are not built**, so this season's actual stats are not used and game days are simulated |
+| 3 | ESPN adapter | Not started. Use the league CSV folder instead |
+| 4 | Baselines, blend, backtest, weights file | Partial: the CSG baseline only (season total / 82 per team game). No in-house baseline, blend, backtest or weights file yet; results show `weights_version: unfitted` |
+| 5 | Daily lineups, value, roster strength, versus the field, simulation | Done, with simulated game days. Score variance for win probability is a placeholder (`SCORE_VARIANCE_FACTOR` in `league.py`) |
+| 6 | Trades, targets, free agents | Done, plus a `drop_candidates` tool. Trade targets search 1-for-1 and 2-for-1 deals |
+| 7 | Tools, agent loop, golden questions, model selection | Partial: all tools, the loop and a test with a fake model are done. Golden questions and the model bake-off are not |
+| 8 | Refit, promote, `weights.yml` | Not started |
+| 9 | API | Partial: tool routes, chat stream, projections/injuries upload, injury refresh, serving `web/dist` |
+| 10 | React UI | Partial: League, My team and GM chat pages |
+
+Known stand-ins to replace, in order of impact: NHL schedule (real game days, which matter a lot for daily lineups and pickups), this season's actual stats blended into projections, and a fitted score variance.
 
 ## Open decisions
 

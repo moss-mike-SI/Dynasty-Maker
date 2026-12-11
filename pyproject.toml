@@ -6,7 +6,13 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
+    "duckdb>=2.0.1",
     "fastapi>=0.163.1",
+    "numpy>=2.5.5",
+    "ollama>=0.6.5",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
+    "pyyaml>=6.0.4",
     "typer>=0.29.1",
     "uvicorn>=0.54.0",
 ]

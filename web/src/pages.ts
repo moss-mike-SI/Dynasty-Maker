@@ -7,7 +7,7 @@ export const pages = [
   {
     id: 'team',
     title: 'My team',
-    summary: 'Roster strength, weak spots, injuries and this week\u2019s matchup preview.',
+    summary: 'Roster strength, weak spots, best trades, free-agent pickups and drop candidates.',
   },
   {
     id: 'compare',

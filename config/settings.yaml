@@ -1,12 +1,20 @@
 # Starting values, not tuned. Work packages replace them as noted.
 
 agent:
-  model: null              # set by the bake-off in work package 7; must list "tools" in `ollama show`
+  # null = the first installed model that lists "tools" in `ollama show`. The bake-off in
+  # work package 7 will pin one here.
+  model: null
   max_rounds: 8
   temperature: 0.1
 
 projection:
   baseline: csg            # csg | model
+  # Until the NHL schedule is loaded, each NHL team plays on a given day with this probability
+  # (82 games in about 178 days), drawn from a fixed seed so results are repeatable.
+  team_game_probability: 0.46
+  season_end: "2027-04-15"
+  simulated_days: 160
+  seed: 7
 
 # Results carry a warning once a source is older than this many days.
 stale_after_days:
@@ -17,6 +25,12 @@ stale_after_days:
 # A refit candidate is accepted if its backtest error is at most current * (1 + tolerance).
 refit:
   tolerance: 0.0
+
+# Trade suggestions, in expected fantasy points per matchup for the other team.
+trades:
+  fairness_tolerance: 2.0   # losing up to this much: "low" chance they accept; more: "unlikely"
+  max_partner_loss: 3.0     # offers that cost them more than this are not suggested at all
+  min_value_ratio: 0.9      # you give at least 90% of the projected points per game you get
 
 # Tiers by simulated playoff odds.
 tiers:
