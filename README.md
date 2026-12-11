@@ -20,6 +20,243 @@ A local-first fantasy hockey GM assistant for one ESPN league. It measures how s
 
 Re-run step 3 whenever rosters change; step 2 nightly for injuries. Stop `dynasty serve` before running an `ingest` or `refresh` command: DuckDB allows one program at a time on the database file.
 
+## How it works
+
+This section explains what the system does, how each part works, and why it was designed this way. It is written to stand on its own as a project report. All example numbers come from the synthetic fixture league in `tests/fixtures/`, so anyone can reproduce them, and no real league data appears in this repository.
+
+### 1. The problem
+
+In a head-to-head **points** league with **daily lineups**, a manager has to answer three questions every week:
+
+1. **Which trades make my team better** without being so lopsided that nobody accepts them?
+2. **Which free agent should I pick up**, and who do I drop to make room?
+3. **How strong is my roster compared with the other eleven teams**, and what are my playoff odds?
+
+The usual shortcut is to add up player rankings, which gets these answers wrong in a daily-lineup league. Only players whose NHL team plays that day can score, and only as many as the lineup has slots for (9 F, 5 D, 1 UTIL, 2 G). A star on a bench full of stars adds less than his ranking suggests, a deep bench fills in when starters have no game, and a third goalie may never play. The value of a player depends on **the roster he joins**, so the right question is always *"how many points per week does this team score before and after the move?"*
+
+### 2. The approach in one picture
+
+```mermaid
+flowchart TB
+  subgraph Inputs
+    P[CSG preseason projections<br/>694 players]
+    I[ESPN injury report<br/>status + return dates]
+    L[League rosters<br/>12 teams, from ESPN or CSV]
+  end
+  P & I & L --> R[Player identity resolver<br/>one key per real player]
+  R --> DB[(DuckDB)]
+  DB --> S[Daily lineup simulator<br/>3,000 simulated game days]
+  S --> T[Roster strength<br/>points per matchup, depth, F/D/G]
+  T --> F[Versus the field<br/>ranks, win probability, playoff odds]
+  T --> M[Move finder<br/>trades, pickups, drops]
+  F & M --> TOOLS[11 typed tools<br/>dynasty/tools.py]
+  TOOLS --> CLI[CLI]
+  TOOLS --> API[FastAPI]
+  TOOLS --> AG[Agent loop on local Ollama]
+  AG --> API --> UI[React web app]
+```
+
+The design splits the work in two. **Python computes every number** and the **language model only chooses which calculation to run and explains the result**. Section 8 explains why.
+
+### 3. Step 1: getting the data in, and knowing who is who
+
+Three sources describe the same players, and none of them shares an id with the others. The projections file has no ids at all, ESPN uses its own ids, and the injury report has only names. Joining them by exact name fails in practice: the injury report writes `Sam Montembeault` where the NHL writes `Samuel Montembeault`, and Vancouver has two players named Elias Pettersson, one forward and one defenseman.
+
+`dynasty/identity.py` solves this with **one resolver that every loader must use**. Each player gets a key built from his normalised name and position group, for example `nathan-mackinnon-f`. A row is matched in this order:
+
+| Step | Rule | Handles |
+|---|---|---|
+| 1 | A source id seen before | Anything already linked: exact from then on |
+| 2 | Manual alias in `config/player_aliases.csv` | Rare cases a human settles once |
+| 3 | Same normalised name and position group | Accents (`Stützle` / `Stutzle`), punctuation (`A.J.` / `AJ`), suffixes (`Jr.`) |
+| 4 | Same surname and group, first names are variants, exactly one candidate | `Sam` / `Samuel`, `Alex` / `Alexander` (logged for review) |
+| 5 | Otherwise a new player | Players in only one source |
+
+Team never decides a match, because players get traded, and neither does the exact position (C vs LW), because sources disagree. The position *group* (F, D, G) does, which is what separates the two Elias Petterssons.
+
+Every load is **all-or-nothing and idempotent**. A file with one bad row loads nothing and lists every problem, and loading the same file twice changes nothing (it is recognised by its hash).
+
+### 4. Step 2: projections
+
+A player's projected value is expressed as **fantasy points per NHL team game**, computed with this league's scoring from `config/league.yaml`:
+
+```
+points per team game = (G·3 + A·2 + PPP·0.5 + SOG·0.2 + HIT·0.3 + BLK·0.6) / 82          skaters
+                     = (W·2 − L·0.25 + OTL·0.5 − GA·1 + SV·0.2 + SO·0.5) / 82             goalies
+```
+
+The loader recomputes every player's total and refuses the file if it differs from the spreadsheet's own `League_Proj_FPts` column by more than 0.01, which proves the scoring is implemented exactly.
+
+Dividing by the 82 *team* games, not by games played, matters. It keeps the projection's own allowance for missed games, and for goalies it automatically includes the chance that he doesn't start, because a backup's season totals are spread over all 82 games.
+
+### 5. Step 3: simulating daily lineups
+
+This is the core of the engine (`dynasty/lineup.py`). For each simulated day:
+
+1. Each NHL team either plays or doesn't.
+2. A player is **available** if his team plays and he is not out injured (before his expected return date).
+3. The roster starts its best available players: 2 G, 5 D, 9 F, then the best remaining skater at UTIL. Players in the IR slot never start.
+4. The day's score is the sum of the starters' points per game.
+
+A team's **expected points per matchup** is the average daily score × 7.
+
+```
+Day 1   team A plays, B rests, C plays …   → your best 9 F / 5 D / 1 UTIL / 2 G with a game start
+Day 2   …                                  → a bench forward fills in for an idle starter
+…       (the rest of the season replayed to 3,000 days, the same days for every roster)
+average × 7 = expected points per weekly matchup
+```
+
+Two properties make this trustworthy:
+
+- **Common random numbers.** Every roster, and every before/after version of a roster, is scored on exactly the same simulated days, so a difference between two lineups comes from the players, not from luck in the schedule.
+- **Deterministic.** The days come from a fixed seed, so the same data always gives the same answer, and results can be tested and reproduced.
+
+**How many days to simulate.** The remaining season (about 125 days) is replayed as independent seasons until 3,000 days are simulated. The noise from the simulated schedule shrinks with the square root of the number of days: with one season, a team's weekly score moved by about ±3 points from one random seed to another (enough to swap league ranks); with 3,000 days it moves by about ±1 (see the evaluation below).
+
+The simulation is vectorised with numpy: one roster takes about 0.2 ms on a 160-day grid and a few milliseconds on the 3,000-day grid.
+
+### 6. Step 4: roster strength and the rest of the league
+
+For each team (`dynasty/roster.py`, `dynasty/league.py`):
+
+| Measure | Definition |
+|---|---|
+| `now_score` | Expected fantasy points per weekly matchup for the rest of the season |
+| `depth_score` | Expected points after losing one regular starter, averaged over the starters. Close to `now_score` means good depth |
+| F / D / G breakdown | Points per matchup from each position group, ranked 1–12 across the league |
+| Win probability | `P(A beats B) = Φ((μA − μB) / √(σA² + σB²))`, with weekly spread `σ = √(6μ)` |
+| Playoff odds | 2,000 seeded simulations of the remaining schedule; share of seasons the team finishes top 4 |
+| Tier | Contender (odds ≥ 60%), bubble, or rebuild (≤ 20%) |
+
+Playoff odds start from each team's actual record, so a strong roster with a bad record can still be on the bubble.
+
+### 7. Step 5: finding the best moves
+
+`dynasty/trades.py` never adds up player values. **Every move is scored by re-running the lineup simulation on the changed rosters.**
+
+**Trades.** For a proposed deal, the engine rebuilds both rosters and simulates both before and after. It reports both teams' change in points per matchup and both teams' playoff odds. It also keeps both rosters legal (22 active players, at most 4 goalies), dropping the least useful player or noting an open spot.
+
+To *find* trades, it searches every 1-for-1 swap with every team, plus 2-for-1 "consolidation" deals for each team's best players, in **two stages**. Thousands of candidates are screened on a fast 160-day simulation, and the best 60 are re-scored on the precise 3,000-day simulation, which uses a different random seed. Choosing the best of thousands of noisy estimates favours the lucky ones (the "winner's curse"), and re-scoring on an independent simulation removes that bias. It keeps only deals that pass three tests on the precise simulation:
+
+| Test | Why |
+|---|---|
+| You gain at least 0.5 points per matchup | About twice the run-to-run noise of a trade's gain, so the gain is real |
+| They lose no more than 3 points per matchup | A deal that badly hurts the other team won't be accepted |
+| You give at least 90% of the projected points per game you receive | Managers judge trades by the talent changing hands |
+
+The third test came out of testing on a real league. Without it, the search found "depth defenseman for a superstar" deals that really did help both lineups on paper, because the other team was so deep at forward, but no human manager would accept them. Deals are ranked by `your gain + 1.5 × their gain`, which favours trades that work for both sides. Each comes with an acceptance guess from the other team's change: high (they gain 1+), medium (about even), low, or unlikely.
+
+The practical lesson in a points league is that trades are close to zero-sum. The good ones exploit **positional need**: a team with surplus defense and weak goaltending trades with a team that has the opposite problem, and both lineups improve.
+
+**Free agents.** Each of the best ~40 unrostered players is tried against every player on your roster as the drop, keeping the best pair. Gains are reported both for the next 7 days and per matchup for the rest of the season, with how many of your 2 weekly acquisitions are left.
+
+**Drops.** Each rostered player is removed in turn; the ones whose loss costs the fewest points per matchup are the drop candidates.
+
+### 8. Step 6: the agent
+
+The agent (`dynasty/agent/`) is a plain loop around a local model served by **Ollama**:
+
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant A as Agent loop
+  participant M as Local LLM (Ollama)
+  participant T as Tools (Python)
+  U->>A: "What are my best trades?"
+  A->>M: question + system prompt + 11 tool schemas
+  M->>A: call data_status()
+  A->>T: data_status()
+  T-->>A: data dates, warnings
+  A->>M: result (compact JSON)
+  M->>A: call trade_targets()
+  A->>T: trade_targets(team = mine)
+  T-->>A: 5 proposals with gains, odds, acceptance
+  A->>M: result
+  M->>A: final answer in plain English
+  A-->>U: answer + the tools it called
+```
+
+The tool schemas are generated automatically from the pydantic models in `dynasty/tools.py`, so the model, the API and the CLI all use the same definitions. The system prompt sets the rules: every number must come from a tool result, every player name must be resolved through a tool, state the data date, and say so when the tools can't answer.
+
+**Why the model never calculates anything.** Language models are good at understanding a question and explaining an answer, and unreliable at arithmetic and at remembering current facts. They will confidently invent a player's stats or a team's ranking. By making the model a router and explainer only, every number in an answer can be traced to deterministic, tested code, and a smaller local model is good enough, because it doesn't need to "know" hockey.
+
+**Why local.** Running on Ollama means no API cost, no account or rate limits, and the league's private data never leaves the machine.
+
+### 9. Worked example (synthetic fixture league)
+
+Asking for "Fixture Team 1" on 11 December 2026:
+
+| Question | Tool | Result |
+|---|---|---|
+| How strong is my roster? | `team_report` | 217.3 expected points per matchup, rank 6 of 12; forwards rank 2nd, goalies 7th, defense 10th; playoff odds 1.8% |
+| What are my best trades? | `trade_targets` | None: no deal clears a 0.5-point gain without costing the partner too much. The league was drafted to be balanced, so this is the honest answer |
+| Who should I pick up? | `free_agents` | Add Ulric Greyling, drop Aldo Valemont: +3.4 this week, +3.3 per matchup for the rest of the season |
+| Who should I drop? | `drop_candidates` | Aldo Valemont (costs 4.0 points per matchup), Tavi Larkspur (4.3), Rast Underhill (5.3) |
+
+The report finds the weak spot (defense), and the pickup and drop suggestions agree with each other.
+
+### 10. Key design decisions
+
+| Decision | Why | Alternative rejected |
+|---|---|---|
+| Simulate daily lineups | Schedule and bench depth decide points in a daily league | Summing player rankings: ignores who actually plays |
+| Evaluate every move by before/after simulation | A player's value depends on the roster he joins | Comparing player values: wrong for positional need and depth |
+| LLM routes and explains; Python computes | Every number is traceable and tested; no hallucinated stats | Letting the model reason about stats directly |
+| Local model on Ollama | Free, private, works offline | Cloud LLM API: cost, and league data leaves the machine |
+| One player-identity resolver | Sources disagree on names and have no shared ids | Exact-name joins: split one player into two |
+| All-or-nothing, idempotent loads | A bad file can't half-corrupt the database | Row-by-row loading |
+| Fixed random seed | Same input, same output: testable and explainable | Fresh randomness each run: results would wobble |
+| DuckDB, one file | Fast analytics with SQL, no server to run | PostgreSQL: a server to maintain for one user |
+| Typed tools (pydantic) shared by agent, API and CLI | One source of truth for inputs, outputs and the model's tool schemas | Separate logic per interface |
+
+### 11. Testing and validation
+
+`uv run pytest` runs 23 tests on a synthetic 12-team league (`tests/fixtures/make_fixtures.py` regenerates it):
+
+| Area | What the tests prove |
+|---|---|
+| Scoring | The README's worked examples: a 30-save win allowing 2 goals = 6.0; a power-play goal on one shot = 3.7 |
+| Identity | `Sam` / `Samuel` Montembeault resolve to one player; an F and a D named Elias Pettersson stay two; a team or C→LW change keeps the key; same name + same group is refused as ambiguous |
+| Loading | A file with one bad row loads nothing; re-loading is a no-op; unknown teams and duplicate players are rejected |
+| Engine | The season is replayed to reach the target days; every suggested trade clears the minimum gain on the precise simulation; adding a better player never lowers a score; the same seed gives the same playoff odds; playoff odds sum to the 4 playoff spots; a trade and its reverse give opposite results; a fifth goalie forces a goalie drop; injured players don't play before their return date |
+| Tools and agent | Every tool runs end to end; the agent loop calls a tool, feeds back the result and answers (with a stand-in model); the API serves every tool |
+
+Checks against real data: the real projections file (694 players) loaded with every row's recomputed points matching the spreadsheet to 0.01; the injury report (116 players) matched with no ambiguity; and a real 12-team ESPN league (270 rostered players) loaded with every name matched. Linting (`ruff`), formatting and the web build (`oxlint`, `tsc`, `vite`) all pass.
+
+### Evaluation results
+
+These were measured against two leagues: the synthetic fixture league and a real 12-team ESPN league (aggregate numbers only; no real names here). Noise is measured by re-running with 12 different random seeds, and trade and pickup gains are re-checked on 8 independent 3,000-day simulations they were not chosen on.
+
+| Measure | One season (first version) | 3,000 days + two-stage search (now) |
+|---|---|---|
+| Spread of a team's weekly score across seeds (real league) | ±2.6 points | ±0.9 points |
+| Largest rank change across seeds (real league) | 6 places | 2 places |
+| Suggested trades whose gain stays positive on every independent re-run | 3% | 100% (17 of 17) |
+| Suggested trade gain on an independent re-run | −0.36 on average (the reported gains were luck) | 0.80 vs 0.81 reported (unbiased) |
+| Pickup gains that stay positive on every re-run | 100% | 100% (6.33 reported vs 6.31 re-run) |
+
+Trade realism, before and after the talent-value rule (real league, all 12 teams):
+
+| | Before the rule | After |
+|---|---|---|
+| Average change for the other team | −5.6 points per matchup | −0.2 |
+| Acceptance rated "unlikely" | 57 of 57 | 0 of 17 |
+| Smallest talent ratio you give vs get | 0.40 | 0.90 |
+
+Speed: league table 0.6 s, trade search 2.6 s per team, pickups 1.8 s.
+
+**What this means.** The first version's rankings and trade suggestions were partly noise: league ranks shuffled between runs and the tiny trade gains it reported did not hold up. Pickup advice was robust from the start because pickup gains (several points per matchup) are much larger than the noise. In the synthetic league, which was drafted to be balanced, the precise search now finds only a couple of trades worth making, which is the honest answer for evenly matched rosters.
+
+### 12. Limitations and future work
+
+- **Game schedule is simulated.** Real NHL game days (work package 2) will make weekly pickup advice much sharper, especially for streaming players on busy weeks, and remove the schedule noise entirely: the real schedule is known in advance.
+- **Preseason projections only.** Blending in this season's actual stats (work package 4) will catch breakout and slumping players.
+- **Score spread is a placeholder.** The weekly standard deviation behind win probabilities should be fitted from real matchup results.
+- **Trade search is 1-for-1 and 2-for-1.** Bigger packages need smarter pruning.
+- **Agent evaluation.** A golden-question test set and a comparison of local models (work package 7) will measure how often the agent picks the right tools and quotes only tool numbers.
+- **No keeper value.** Trades are judged for this season only, by design.
+
 ## What it must answer
 
 - How strong is my roster for the rest of this season?

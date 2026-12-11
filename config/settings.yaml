@@ -13,7 +13,12 @@ projection:
   # (82 games in about 178 days), drawn from a fixed seed so results are repeatable.
   team_game_probability: 0.46
   season_end: "2027-04-15"
-  simulated_days: 160
+  # Simulated game days. The rest of the season is replayed until this many days are reached;
+  # schedule noise shrinks as 1/sqrt(days). 3000 days keeps a team's weekly score within
+  # about +/-1 point between seeds. Candidate trades are screened on a fast 160-day grid
+  # and re-checked on a separate 3000-day grid with a different seed.
+  simulated_days: 3000
+  screen_days: 160
   seed: 7
 
 # Results carry a warning once a source is older than this many days.
@@ -30,7 +35,8 @@ refit:
 trades:
   fairness_tolerance: 2.0   # losing up to this much: "low" chance they accept; more: "unlikely"
   max_partner_loss: 3.0     # offers that cost them more than this are not suggested at all
-  min_value_ratio: 0.9      # you give at least 90% of the projected points per game you get
+  min_value_ratio: 0.9
+  min_gain: 0.5             # smallest gain for you worth suggesting (about 2x simulation noise)      # you give at least 90% of the projected points per game you get
 
 # Tiers by simulated playoff odds.
 tiers:

@@ -379,12 +379,12 @@ def matchup_preview(inp: MatchupIn) -> MatchupOut:
     start = inp.start or e.state.today
     wk = T.week_sim(e.state, start)
     lines = []
-    for i, d in enumerate(wk.grid.dates):
+    for d in sorted(set(wk.grid.dates)):
+        rows = [i for i, x in enumerate(wk.grid.dates) if x == d]  # every replay of this day
 
-        def day_pts(keys: list[str], idx: int = i, day: date = d) -> float:
-            grid = DayGrid([day], wk.grid.plays[idx : idx + 1], wk.grid.team_index)
-            sub = LineupSim(e.state, grid)
-            return sub.run(keys).per_day
+        def day_pts(keys: list[str], rows: list[int] = rows, day: date = d) -> float:
+            grid = DayGrid([day] * len(rows), wk.grid.plays[rows], wk.grid.team_index)
+            return LineupSim(e.state, grid).run(keys).per_day
 
         lines.append(
             DayLine(

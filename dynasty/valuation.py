@@ -66,4 +66,4 @@ def _days_scale(state: LeagueState, sim: LineupSim) -> float:
 
     end = date.fromisoformat(state.settings.projection.season_end)
     real_days = max(1, (end - state.today).days + 1)
-    return real_days / len(sim.grid.dates)
+    return real_days / len(sim.grid.dates)  # the grid may replay the window several times

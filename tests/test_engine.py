@@ -22,7 +22,7 @@ def test_same_seed_same_odds(loaded):
     means = {t: sim.per_matchup(st.teams[t].players) for t in st.teams}
     assert playoff_odds(st, means) == playoff_odds(st, means)
     odds = [r.playoff_odds for r in league_table(st, sim)]
-    assert abs(sum(odds) - st.league.schedule.playoff_teams) < 1e-6
+    assert abs(sum(odds) - st.league.schedule.playoff_teams) < 0.01  # odds are rounded
 
 
 def test_trade_and_reverse_are_opposite(loaded):
@@ -64,3 +64,22 @@ def test_injured_player_out_until_return(loaded):
     for d, ok in zip(sim.grid.dates, avail, strict=True):
         if d < inj.est_return:
             assert not ok
+
+
+def test_grid_replays_season_to_reach_target_days(loaded):
+    from dynasty.lineup import make_grid
+
+    st, _ = _setup(loaded)
+    grid = make_grid(st, days=3000)
+    assert len(grid.dates) >= 3000
+    assert len(set(grid.dates)) < len(grid.dates)  # the remaining season is replayed
+
+
+def test_suggested_trades_clear_min_gain_on_precise_sim(loaded):
+    st, sim = _setup(loaded)
+    tab = league_table(st, sim)
+    weak = {r.team_id: r.weakest_groups for r in tab}
+    min_gain = st.settings.trades["min_gain"]
+    for team in ("3", "4", "7"):
+        for p in T.trade_targets(st, sim, team, None, weak, limit=2):
+            assert p.my_delta >= min_gain

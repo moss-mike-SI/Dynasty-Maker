@@ -30,18 +30,28 @@ class DayGrid:
     team_index: dict[str, int]
 
 
-def make_grid(state: LeagueState, start: date | None = None, end: date | None = None) -> DayGrid:
+def make_grid(
+    state: LeagueState,
+    start: date | None = None,
+    end: date | None = None,
+    days: int | None = None,
+    seed: int | None = None,
+) -> DayGrid:
+    """Simulated game days for the window [start, end].
+
+    The window is replayed as many independent "seasons" as needed to reach `days` simulated
+    days (default `projection.simulated_days`), so the noise from the simulated schedule shrinks
+    as 1/sqrt(days). Every roster is scored on the same grid (common random numbers).
+    """
     s = state.settings.projection
     start = start or state.today
     end = end or date.fromisoformat(s.season_end)
+    target = days or s.simulated_days
     n_days = max(1, (end - start).days + 1)
-    if n_days > s.simulated_days:  # sample evenly across the window
-        idx = np.linspace(0, n_days - 1, s.simulated_days).round().astype(int)
-    else:
-        idx = np.arange(n_days)
-    dates = [start + timedelta(days=int(i)) for i in idx]
+    replicas = max(1, -(-target // n_days))  # ceiling division
+    dates = [start + timedelta(days=i) for i in range(n_days)] * replicas
     teams = sorted({p["team"] or "FA" for p in state.players.values()})
-    rng = np.random.default_rng(s.seed)
+    rng = np.random.default_rng(s.seed if seed is None else seed)
     plays = rng.random((len(dates), len(teams))) < s.team_game_probability
     if "FA" in teams:
         plays[:, teams.index("FA")] = False  # unsigned players never play

@@ -14,7 +14,6 @@ from itertools import combinations
 from dynasty.league import playoff_odds
 from dynasty.league_state import LeagueState
 from dynasty.lineup import LineupSim, make_grid
-from dynasty.roster import strength
 
 SEASON_ONLY_NOTE = "Covers the 2026-27 season only; ignores keeper value."
 
@@ -113,10 +112,16 @@ def evaluate_trade(
     new_a, drops_a, notes_a = make_legal(state, sim, new_a, ir_a, set(b_gives))
     new_b, drops_b, notes_b = make_legal(state, sim, new_b, ir_b, set(a_gives))
 
-    before = {t: strength(state, sim, t).now_score for t in state.teams}
+    def score(keys: list[str]) -> float:
+        return round(sim.per_matchup(keys), 1)
+
+    if with_odds:
+        before = {t: score(state.teams[t].players) for t in state.teams}
+    else:
+        before = {team_a: score(ta.players), team_b: score(tb.players)}
     after = dict(before)
-    after[team_a] = strength(state, sim, team_a, new_a).now_score
-    after[team_b] = strength(state, sim, team_b, new_b).now_score
+    after[team_a] = score(new_a)
+    after[team_b] = score(new_b)
     if with_odds:
         ob, oa = playoff_odds(state, before), playoff_odds(state, after)
     else:
@@ -177,6 +182,13 @@ def trade_targets(
 ) -> list[TradeProposal]:
     """1-for-1 and 2-for-1 offers that raise `team`'s points, at the `need` group or overall."""
     me = state.teams[team]
+    # Two-stage search. Thousands of candidates are screened on a fast, coarse simulation; the
+    # shortlist is then re-scored on the precise simulation (`sim`, different seed). Picking the
+    # best of thousands noisy estimates favours lucky ones (the winner's curse); re-scoring on an
+    # independent simulation removes that bias, so only real gains survive.
+    precise = sim
+    p = state.settings.projection
+    sim = LineupSim(state, make_grid(state, days=p.screen_days, seed=p.seed + 101))
     base_me = sim.per_matchup(me.players)
     # Offers that cost the partner more than this many points per matchup are not suggested.
     # Between fairness_tolerance and this, offers are shown with accept_likelihood "unlikely".
@@ -184,6 +196,9 @@ def trade_targets(
     # Managers judge a deal by the talent changing hands, not by our lineup maths. Only suggest
     # deals where what you give projects to at least this share of what you get (points per game).
     min_value_ratio = state.settings.trades.get("min_value_ratio", 0.9)
+    # Smallest gain worth suggesting, about twice the run-to-run noise of a trade's gain
+    # on the precise simulation (sd ~0.3 points per matchup).
+    min_gain = state.settings.trades.get("min_gain", 0.5)
 
     def fair_value(give: list[str], get: list[str]) -> bool:
         return sum(sim.ppg(k) for k in give) >= min_value_ratio * sum(sim.ppg(k) for k in get)
@@ -221,9 +236,9 @@ def trade_targets(
     for _, tid, give, get, _ in quick[:60]:
         if get[0] in seen_targets or per_partner.get(tid, 0) >= 2:
             continue
-        res = evaluate_trade(state, sim, team, give, tid, get, with_odds=False)
+        res = evaluate_trade(state, precise, team, give, tid, get, with_odds=False)
         if (
-            res.a.delta <= 0.3
+            res.a.delta < min_gain
             or res.b.delta < -max_partner_loss
             or res.a.delta + 1.5 * res.b.delta <= 0
         ):
@@ -244,8 +259,8 @@ def trade_targets(
         )
         if len(out) >= limit:
             break
-    for p in out[:3]:  # playoff odds only for the top few (it is the slow part)
-        p.result = evaluate_trade(state, sim, team, p.gives, p.partner, p.gets)
+    for prop in out[:3]:  # playoff odds only for the top few (it is the slow part)
+        prop.result = evaluate_trade(state, precise, team, prop.gives, prop.partner, prop.gets)
     return out
 
 

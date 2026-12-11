@@ -70,7 +70,8 @@ class ProjectionSettings(BaseModel):
     # 82 games over a 26-week regular season is about 3.2 games a week.
     team_game_probability: float = 0.46
     season_end: str = "2027-04-15"
-    simulated_days: int = 160
+    simulated_days: int = 3000  # precise simulation: reported numbers, verification
+    screen_days: int = 160  # fast simulation: screening thousands of candidate trades
     seed: int = 7
 
 
@@ -91,6 +92,7 @@ class Settings(BaseModel):
             "fairness_tolerance": 2.0,
             "max_partner_loss": 3.0,
             "min_value_ratio": 0.9,
+            "min_gain": 0.5,
         }
     )
 
